@@ -23,21 +23,28 @@ function createTuner({ rebuild } = {}) {
     : v >= 1 ? (Math.round(v * 100) / 100).toString()
     : (Math.round(v * 1000) / 1000).toString();
 
-  // ---- 顶部「调参」按钮 ----
+  // ---- 右下角悬浮「调参」按钮（不放进 .btns，窄屏顶栏放不下会被裁掉） ----
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.textContent = '调参';
-  btn.style.cssText = 'pointer-events:auto;font:inherit;font-size:13px;padding:7px 12px;border-radius:999px;border:1px solid rgba(0,0,0,.14);background:rgba(255,255,255,.86);color:#2a2118;cursor:pointer;backdrop-filter:blur(8px)';
-  const host = document.querySelector('.btns');
-  if (host) host.appendChild(btn);
+  btn.setAttribute('aria-label', '打开手感调参面板');
+  btn.style.cssText = [
+    'position:fixed', 'right:14px', 'bottom:14px', 'z-index:22',
+    'pointer-events:auto', 'font:inherit', 'font-size:13px', 'font-weight:600',
+    'padding:9px 15px', 'border-radius:999px', 'border:0',
+    'background:rgba(26,24,22,.9)', 'color:#ffd9a8',
+    'cursor:pointer', 'backdrop-filter:blur(10px)',
+    'box-shadow:0 6px 20px rgba(0,0,0,.3)'
+  ].join(';');
 
   // ---- 面板 ----
   const panel = document.createElement('div');
   panel.style.cssText = [
-    'position:fixed', 'right:14px', 'bottom:14px', 'width:264px', 'max-height:76vh', 'overflow-y:auto',
+    'position:fixed', 'right:14px', 'bottom:62px', 'width:min(264px,calc(100vw - 28px))',
+    'max-height:min(70vh,calc(100vh - 150px))', 'overflow-y:auto',
     'padding:12px 14px 14px', 'border-radius:14px', 'background:rgba(26,24,22,.93)', 'color:#f2ece4',
     'font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif', 'box-shadow:0 10px 32px rgba(0,0,0,.35)',
-    'backdrop-filter:blur(10px)', 'z-index:20', 'pointer-events:auto', 'display:none', 'box-sizing:border-box'
+    'backdrop-filter:blur(10px)', 'z-index:21', 'pointer-events:auto', 'display:none', 'box-sizing:border-box'
   ].join(';');
   panel.addEventListener('pointerdown', e => e.stopPropagation());
 
@@ -130,6 +137,7 @@ function createTuner({ rebuild } = {}) {
   }, 200);
 
   document.body.appendChild(panel);
+  document.body.appendChild(btn);
 
   const syncInputs = () => {
     for (const { def, input, valOut } of rows) {
