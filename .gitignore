@@ -25,3 +25,6 @@ __pycache__/
 node_modules/
 cuipi-record-*.json
 /dist/
+
+# 本地验证截图
+/_*.png
