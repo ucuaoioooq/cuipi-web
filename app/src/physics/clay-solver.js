@@ -1,17 +1,25 @@
 'use strict';
 
+// 调参面板的实时参数；未加载时返回默认倍率。
+const cuipiClayTune = () => (typeof window !== 'undefined' && window.cuipiTune)
+  ? window.cuipiTune() : {plastic:1, volume:1};
+
 // Numerical constraints shared by the tabletop soft bodies. Coordinates are packed x,y,z triples.
 const ClaySolver = {
   constrainEdges(positions, edges, lengths, restLengths, compliance, remember) {
+    const plastic = cuipiClayTune().plastic ?? 1;
+    // 塑性越小，屈服长度越大：小变形直接弹回，不留痕。
+    const yieldScale = 0.02 / Math.max(0.05, plastic);
+    const memoryRate = 0.15 * Math.min(1, Math.max(0, plastic));
     for (let e = 0; e < lengths.length; e++) {
       const a = 3 * edges[2*e], b = 3 * edges[2*e+1];
       const dx = positions[b]-positions[a], dy = positions[b+1]-positions[a+1], dz = positions[b+2]-positions[a+2];
       const distance = Math.sqrt(dx*dx + dy*dy + dz*dz);
       if (distance < 1e-9) continue;
       let excess = distance - lengths[e];
-      const yieldLength = lengths[e] * 0.02;
+      const yieldLength = lengths[e] * yieldScale;
       if (remember && Math.abs(excess) > yieldLength) {
-        const adjusted = lengths[e] + (excess - Math.sign(excess)*yieldLength) * 0.15;
+        const adjusted = lengths[e] + (excess - Math.sign(excess)*yieldLength) * memoryRate;
         lengths[e] = Math.max(restLengths[e]*0.3, Math.min(restLengths[e]*3.5, adjusted));
         excess = distance - lengths[e];
       }
@@ -40,7 +48,7 @@ const ClaySolver = {
       const weight = weights ? weights[i/3] : 1;
       sum += weight * (gradient[i]**2 + gradient[i+1]**2 + gradient[i+2]**2);
     }
-    const correction = (targetVolume - sixTimesVolume/6) / (sum/36 + 1e-9) / 6;
+    const correction = (targetVolume - sixTimesVolume/6) / (sum/36 + 1e-9) / 6 * (cuipiClayTune().volume ?? 1);
     for (let i = 0; i < positions.length; i += 3) {
       const k = weights ? correction * weights[i/3] : correction;
       positions[i] += k*gradient[i]; positions[i+1] += k*gradient[i+1]; positions[i+2] += k*gradient[i+2];
@@ -49,6 +57,9 @@ const ClaySolver = {
 
   matchClay(positions, memory, stiffness, remember) {
     // The table fixes the reference frame. Plastic strain changes the remembered position.
+    const plastic = cuipiClayTune().plastic ?? 1;
+    const yieldLength = 0.008 / Math.max(0.05, plastic);
+    const memoryRate = 0.15 * Math.min(1, Math.max(0, plastic));
     for (let i = 0; i < positions.length; i += 3) {
       positions[i] += (memory[i]-positions[i])*stiffness;
       positions[i+1] += (memory[i+1]-positions[i+1])*stiffness;
@@ -56,8 +67,8 @@ const ClaySolver = {
       if (!remember) continue;
       const dx = positions[i]-memory[i], dy = positions[i+1]-memory[i+1], dz = positions[i+2]-memory[i+2];
       const distance = Math.sqrt(dx*dx + dy*dy + dz*dz);
-      if (distance > 0.008) {
-        const k = 0.15*(distance-0.008)/distance;
+      if (distance > yieldLength) {
+        const k = memoryRate*(distance-yieldLength)/distance;
         memory[i] += dx*k; memory[i+1] += dy*k; memory[i+2] += dz*k;
       }
     }

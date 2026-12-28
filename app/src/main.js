@@ -117,6 +117,8 @@ function startSqueezeGame(THREE, RoomEnvironment) {
   let requestedToy = new URLSearchParams(location.search).get('toy');
   try { requestedToy ??= localStorage.getItem('cuipi-toy'); } catch {}
   selectToy(requestedToy);
+  // 手感调参面板：滑杆改 window.CUIPI_TUNE，物理每帧读取即时生效；结构性参数改完重建一颗。
+  createTuner({ rebuild: () => { reset(); } });
   let last = performance.now();
   function frame(now) {
     requestAnimationFrame(frame);

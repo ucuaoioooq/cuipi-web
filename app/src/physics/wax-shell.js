@@ -4,7 +4,10 @@
 function createWaxShell(THREE, scene, shellMat, surface, toy, T) {
   const {clamp,randFloat:rand}=THREE.MathUtils;
   const {mesh,original:P0,rest:Q0,normals:NR,u:UVu,v:UVv,faces:TRI,edges:EI,vertexFaces:VF,otherFace}=surface;
-  const N=mesh.v.length, F=TRI.length/3, E=EI.length/2, NPIECE=100, GAP=0.011;
+  const TN=(typeof window!=='undefined'&&window.cuipiTune)?window.cuipiTune():{pieces:100,gap:0.011};
+  const N=mesh.v.length, F=TRI.length/3, E=EI.length/2;
+  // 碎块数与断面缝隙由调参面板给，超出顶点数会死循环，夹一下。
+  const NPIECE=Math.min(N,Math.max(8,Math.round(TN.pieces??100))), GAP=TN.gap??0.011;
   const pieces=[], joints=[], jmap=new Map(), faceP=new Int16Array(F);
   const SM=new Float32Array(3*N), VP=Array.from({length:N},()=>[]);
   let candySkin=null;

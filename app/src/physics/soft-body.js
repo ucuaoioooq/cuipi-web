@@ -11,6 +11,9 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
   const substeps = 5, SHELL_T = 0.042, DMAX = 0.6, FLEX = 0.028;
   const G_BITS = 30, K_GLOBAL = 0.014, K_COVER = 0.03, EDGE_ALPHA = 2e-5;
   const HARD = 1.25, ANG = 0.22, SEP = 0.05, STRESS = 6;
+  // 调参面板的实时参数；未加载面板时返回默认倍率，表现与原版一致。
+  const TU = () => ((typeof window !== 'undefined' && window.cuipiTune)
+    ? window.cuipiTune() : {crisp:1,hard:1,shatter:1,plastic:1,volume:1,depth:1});
   let T = SHELL_T;
   const sphereMesh=icosphere(4);
   let surface, shell, vertexCount, edgeCount, facesIndex, edgeIndex, restPoints, restNormals, UVu, UVv, edgeLengths, restLengths, restVolume;
@@ -48,7 +51,8 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
     return sw>1e-3?si/sw:0;
   }
   function shellTravel(intact){
-    const flex=toy.flex??FLEX;
+    // 完好蜡壳能压下去多少由 flex 决定；压深滑杆把这个柔量一起缩放，否则滑杆在没裂时没手感。
+    const flex=(toy.flex??FLEX)*(TU().depth??1);
     return flex+(DMAX+0.04-flex)*Math.pow(1-intact,1.4);
   }
 
@@ -361,6 +365,8 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
     neighborsChanged(P);ev.crush++;
   }
   function shellLogic(dt){
+    const TN=TU();
+    const crisp=TN.crisp??1, sHat=TN.shatter??1, hardK=Math.max(0.05,TN.hard??1);
     const fl=[...fingers.values()],act=fl.length>0;
     // 手指压在完整蜡壳上：应力集中，附近的缝先裂
     // 壳已经破了的地方再往芯里按：芯被挤得往外鼓，力传到旁边还连着的蜡壳上
@@ -370,7 +376,7 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
       const squeeze=f.integrity<0.6?Math.max(0,f.depth-0.12)*0.9:0;
       const src=Math.max(0,f.excess-0.05)+squeeze;
       if(src<=0)continue;
-      const sp=f.spread||1,wide=(f.excess>0?0.07:0.14)*sp,lim=(f.excess>0?0.25:0.4)*sp;
+      const sp=f.spread||1,wide=(f.excess>0?0.07:0.14)*sp*sHat,lim=(f.excess>0?0.25:0.4)*sp*sHat;
       const cx=f.contact.x,cy=f.contact.y,cz=f.contact.z;
       for(const j of joints){
         if(j.cracked||pieces[j.a].crushed||pieces[j.b].crushed)continue;
@@ -400,7 +406,8 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
         }
         strain*=Math.min(1,1.5*load);
       }
-      if(strain+j.dmg>j.str)crackJoint(j);
+      // 脆度放大应变（一点变形就裂），硬度抬高关节强度（要多大的力才裂）。
+      if(strain*crisp+j.dmg>j.str*hardK)crackJoint(j);
     }
     if(candySkin)for(const f of fl){
       if(f.dir.z>=0||!(f.sq>S_BURST*Math.max(0.2,f.sqTop-tableZ)))continue;
@@ -413,8 +420,16 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
       for(const f of fl){
         if(f.depth<0.16||P.cf<0.6)continue;
         const a=P.anchor*3,d2=(points[a]-f.contact.x)**2+(points[a+1]-f.contact.y)**2+(points[a+2]-f.contact.z)**2;
-        if(d2<(f.r+0.06)**2*(f.spread||1)){crushPiece(P);break;}
+        if(d2<(f.r+0.06)**2*(f.spread||1)*sHat){crushPiece(P);break;}
       }
+    }
+    // 给调参面板的实时计数，随手就能看出这次改动到底影响了多少接缝。
+    const st=(typeof window!=='undefined')?window.CUIPI_STATS:null;
+    if(st){
+      let cracked=0,crushed=0;
+      for(const j of joints)if(j.cracked)cracked++;
+      for(const P of pieces)if(P.crushed)crushed++;
+      st.cracked=cracked;st.crushed=crushed;st.total=joints.length;st.pieces=pieces.length;
     }
   }
 
@@ -902,9 +917,10 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
 
   // 完整的蜡壳限制按入深度。裂口下的黏土会让位，超出壳承受范围的力用于继续开裂。
   function pressShell(finger, requestedDepth, dt, response) {
+    const dScale=TU().depth??1;
     const intact = integrity(finger.contact);
     const limit = shellTravel(intact);
-    const allowed = Math.min(requestedDepth, limit, toy.pressDepth ?? Infinity);
+    const allowed = Math.min(requestedDepth, limit, (toy.pressDepth ?? Infinity)*dScale);
     const previousDepth = finger.depth;
     finger.depth += (allowed - previousDepth) * (1 - Math.exp(-dt*response));
     finger.integrity = intact;
@@ -917,7 +933,7 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
     if(f.area0>0&&f.area>0)f.boost=clamp((f.area/f.area0-1)*0.8,0,0.5);
     const t=clamp(f.hold/1.1,0,1), ramp=t*t*(3-2*t);
     const p=clamp(ramp+f.boost,0,1);f.p=p;
-    const dT=0.04+p*DMAX;
+    const dT=(0.04+p*DMAX)*(TU().depth??1);
     f.contact.copy(f.c).addScaledVector(f.dir,f.r);
     pressShell(f,dT,dt,22);
     tmpV.copy(rr.origin).addScaledVector(rr.direction,f.t0).addScaledVector(f.dir,f.depth-f.r);
@@ -963,7 +979,7 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
     rememberHeights(f);
   }
   function advanceThumb(f,pr,centerZ,dt) {
-    const dT=0.03+pr*DMAX, sz=centerZ+f.zref;
+    const dT=(0.03+pr*DMAX)*(TU().depth??1), sz=centerZ+f.zref;
     const tgt=pr*SQ_MAX*Math.max(0,f.sqTop-tableZ);
     f.steady=Math.abs(tgt-(f.tgt0??-1))<0.0015&&Math.abs(tgt-f.sq)<0.004;f.tgt0=tgt;
     f.sq+=(tgt-f.sq)*(1-Math.exp(-dt*5));
