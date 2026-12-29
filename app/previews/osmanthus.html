@@ -596,11 +596,11 @@ class OsmanthusSqueeze {
     }
     at(x,z){return sampleField(this.surface,x,z);}
     plateInset(x,z){
-        if(sampleField(this.mask,x,z)>=.73)return 1;
+        if(sampleField(this.mask,x,z)>=.86)return 1;
         let lo=0,hi=1;
         for(let i=0;i<9;i++){
             const t=(lo+hi)*.5;
-            if(sampleField(this.mask,this.insideX+(x-this.insideX)*t,this.insideZ+(z-this.insideZ)*t)>=.73)lo=t;
+            if(sampleField(this.mask,this.insideX+(x-this.insideX)*t,this.insideZ+(z-this.insideZ)*t)>=.86)lo=t;
             else hi=t;
         }
         return lo;
@@ -728,14 +728,14 @@ class OsmanthusSqueeze {
                 const open=ease(b.damage[k]),old=b.separation[k];
                 if(!old){b.looseX[k]=ax;b.looseZ[k]=az;}
                 if(open){
-                    const x=b.looseX[k],z=b.looseZ[k],impulse=(open-old)*(2.3+.9*Math.sin(k*2.13));
+                    const x=b.looseX[k],z=b.looseZ[k],impulse=(open-old)*(1.1+.5*Math.sin(k*2.13));
                     let dx=d[0]*impulse+sampleField(clay.travelX,x,z),dz=d[2]*impulse+sampleField(clay.travelZ,x,z);
                     for(const p of contacts){
                         const rx=x-p.x,rz=z-p.z,reach=p.p*Math.exp(-(rx*rx+rz*rz)/165);
-                        dx+=dt*reach*.15*p.vx;dz+=dt*reach*.15*p.vz;
+                        dx+=dt*reach*.05*p.vx;dz+=dt*reach*.05*p.vz;
                     }
-                    if(sampleField(this.mask,x+dx,z)>.47)b.looseX[k]+=dx;
-                    if(sampleField(this.mask,b.looseX[k],z+dz)>.47)b.looseZ[k]+=dz;
+                    if(sampleField(this.mask,x+dx,z)>.72)b.looseX[k]+=dx;
+                    if(sampleField(this.mask,b.looseX[k],z+dz)>.72)b.looseZ[k]+=dz;
                 }
                 const xx=b.looseX[k],zz=b.looseZ[k],floor=sampleField(this.floor,xx,zz);
                 const top=baseAt(xx,zz)+sampleField(clay.skin,xx,zz);
