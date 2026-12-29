@@ -59,11 +59,31 @@ function startSqueezeGame(THREE, RoomEnvironment) {
       model.reset();
     }
   }
+  function paintDesk(){
+    const bg=window.cuipiDesk;
+    scene.background.set(bg);
+    if(model===appleStack)model.setGround(bg);
+    if(model===eggModel)model.scene.background.set(bg);
+    model.configure?.();
+    fit();
+  }
+  const studio=createStudio({toys,pointer,feedback,selectToy,redraw:paintDesk});
+  const tuner=createTuner({
+    apply:()=>model.configure?.(),
+    rebuild(){
+      pointer.clear();
+      if(model===soft)soft.select(toys[toyId]);
+      reset();fit();
+    }
+  });
   function selectToy(id) {
+    pointer.clear();
     if (toyId === 'osmanthus') model.dispose();
     if (toyId === 'apple' && id !== 'apple') appleStack.clear();
     toyId = Object.hasOwn(toys, id) ? id : 'tomato';
     const toy = toys[toyId];
+    FeelBook.load(toyId);
+    studio.show(toyId);tuner.render(toyId,toy);
     try { localStorage.setItem('cuipi-toy', toyId); } catch {}
     const url = new URL(location.href);
     if (url.searchParams.has('toy') && url.searchParams.get('toy') !== toyId) {
@@ -91,18 +111,13 @@ function startSqueezeGame(THREE, RoomEnvironment) {
     $('#toyName').textContent = toy.label ?? toy.name;
     $('#sliceControl').hidden = toyId !== 'apple';
     $('#stretchHint').hidden = !toy.stretchable;
-    $('#resetBtn').textContent = toy.resetLabel;
-    $('#startP2').textContent = toy.help;
+    $('#resetBtn span').textContent = toy.resetLabel;
     rollButton.textContent = toy.mold ? '压回方形' : '揉圆';
-    if (toyId !== 'tomato') $('#start').hidden = true;
-    document.documentElement.style.setProperty('--bg', toy.background);
-    scene.background.set(toy.background);
+
     renderer.toneMappingExposure = toy.twistWrap ? 1.26 : 1.05;
     reset();
-    fit();
+    paintDesk();
   }
-
-  $('#startBtn').addEventListener('click', () => { feedback.unlock(); $('#start').hidden = true; });
   toySelect.addEventListener('change', () => { feedback.unlock(); selectToy(toySelect.value); });
   $('#resetBtn').addEventListener('click', () => { feedback.unlock(); reset(); });
   rollButton.addEventListener('click', () => { feedback.unlock(); soft.round(); feedback.squish(0.8); });
@@ -117,8 +132,6 @@ function startSqueezeGame(THREE, RoomEnvironment) {
   let requestedToy = new URLSearchParams(location.search).get('toy');
   try { requestedToy ??= localStorage.getItem('cuipi-toy'); } catch {}
   selectToy(requestedToy);
-  // 手感调参面板：滑杆改 window.CUIPI_TUNE，物理每帧读取即时生效；结构性参数改完重建一颗。
-  createTuner({ rebuild: () => { reset(); } });
   let last = performance.now();
   function frame(now) {
     requestAnimationFrame(frame);

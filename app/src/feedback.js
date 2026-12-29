@@ -4,7 +4,39 @@ function createToyFeedback(fingers, onMute) {
   const $ = (selector) => document.querySelector(selector);
   const rand = (min,max) => min + Math.random()*(max-min);
   const clamp = (value,min,max) => Math.max(min,Math.min(max,value));
-  const PITCH = 1.18;
+  // Crack pitch, resonance, bubble amount, decay in seconds.
+  const notes={
+    tomato:[1.16,310,.82,.061],chocolate:[.73,168,.04,.036],apple:[1.43,395,.14,.028],
+    egg:[1.28,207,.74,.08],seal:[.91,142,.23,.11],osmanthus:[1.06,276,.9,.107],
+    sakura:[1.62,562,.53,.12],pudding:[.66,127,.65,.156],melon:[1.37,455,1,.052]
+  };
+  let PITCH=1.18,resonance=310,wet=.82,decay=.06;
+  function material(id){ [PITCH,resonance,wet,decay]=notes[id]||notes.tomato; }
+  function contactSound(tool){
+    if(!okA())return;
+    const t=actx.currentTime+.002,base=resonance*rand(.93,1.06);
+    if(tool==='mallet'){
+      tone(t,.116,'sine',174,58,.35,.0015);
+      tone(t,.066,'triangle',522,265,.112,.002);
+      noiseHit(t,.062,'bandpass',1340,190,1,.46);
+    }else if(tool==='star'){
+      for(let i=0;i<5;i++)noiseHit(t+i*.008,.032,'bandpass',(2620+i*460)*PITCH,500,1.35,.18);
+    }else if(tool==='roller'){
+      noiseHit(t,.26,'lowpass',970,154,.83,.24,.019);
+      tone(t,.176,'sine',111,70,.064);
+    }
+    tone(t,decay,'sine',base,base*(.69+wet*.63),.054);
+  }
+  function texture(k){
+    const t=actx.currentTime+.004;
+    const f=resonance*rand(.79,1.2),viscosity=readFeel().viscosity;
+    noiseHit(t,decay,'bandpass',f*4.7,f*1.5,.85,.24*k);
+    if(wet<.3)tone(t,decay,'triangle',f*2.2,f,.097*k);
+    else for(let i=0;i<Math.ceil(3*wet);i++){
+      const pitch=f*rand(.65,1.5);
+      tone(t+i*.029*viscosity,decay*1.2,'sine',pitch*.64,pitch*1.72,.066*k*wet,.002);
+    }
+  }
   const isCoarse = matchMedia('(pointer: coarse)').matches;
   let actx=null,master=null,noiseBuf=null,soundOn=true;
   try{if(localStorage.getItem('cuipi-sound')==='off')soundOn=false;}catch(e){}
@@ -49,13 +81,13 @@ function createToyFeedback(fingers, onMute) {
   function sTick(){if(!okA())return;noiseHit(actx.currentTime+0.001,rand(0.003,0.009),'bandpass',rand(3200,7800)*PITCH,0,1,rand(0.05,0.13));}
   function sCrack(k){
     if(!okA())return;const t=actx.currentTime+0.002;
-    const n=2+Math.round(k*3+Math.random()*2);let tt=t;
+    texture(k);const n=2+Math.round(k*3+Math.random()*2);let tt=t;
     for(let i=0;i<n;i++){noiseHit(tt,rand(0.006,0.02),'bandpass',rand(2600,5600)*PITCH,0,rand(0.8,1.8),rand(0.25,0.55)*k);tt+=rand(0.003,0.014);}
     noiseHit(t,0.03,'bandpass',1100*PITCH,0,1.4,0.25*k);
   }
   function sSnap(count){
     if(!okA())return;const t=actx.currentTime+0.002;
-    for(let c=0;c<count;c++){
+    texture(.92);for(let c=0;c<count;c++){
       const t0=t+c*rand(0.012,0.03);
       noiseHit(t0,0.045,'bandpass',rand(1300,2000)*PITCH,0,2.2,0.6);
       noiseHit(t0,0.01,'highpass',5000*PITCH,0,0.7,0.45);
@@ -74,13 +106,13 @@ function createToyFeedback(fingers, onMute) {
   function sLand(k){if(!okA())return;const t=actx.currentTime+0.002;
     noiseHit(t,0.012,'bandpass',rand(2600,4200)*PITCH,0,1.3,0.22*k);noiseHit(t,0.03,'lowpass',900,0,0.8,0.12*k);}
   function sSquish(k){if(!okA())return;const t=actx.currentTime+0.002; // 黏土被压的闷声
-    noiseHit(t,rand(0.1,0.16),'lowpass',rand(450,620),190,0.8,0.32*k,0.008);tone(t,0.09,'sine',rand(120,145),75,0.12*k,0.006);}
+    texture(k);noiseHit(t,rand(0.1,0.16),'lowpass',rand(450,620),190,0.8,0.32*k,0.008);tone(t,0.09,'sine',rand(120,145),75,0.12*k,0.006);}
   function sCrinkle(k){if(!okA())return;const t=actx.currentTime+0.002;   // 塑料袋沙沙：一串很细的咔哒 + 一点嘶嘶
     const n=4+(Math.random()*6|0);let tt=t;
     for(let i=0;i<n;i++){noiseHit(tt,rand(0.002,0.007),'highpass',rand(2500,6500),0,0.7,rand(0.025,0.07)*k);tt+=rand(0.004,0.025);}
     noiseHit(t,rand(0.05,0.09),'bandpass',rand(2800,4200),0,0.6,0.035*k,0.01);}
   function sSplash(k){if(!okA())return;const t=actx.currentTime+0.002;   // 爆汁：湿乎乎的“噗滋”+ 几个小气泡
-    noiseHit(t,0.11,'lowpass',1600,260,1.1,0.42*k,0.003);
+    texture(k);noiseHit(t,0.11,'lowpass',1600*PITCH,260,1.1,0.42*k,0.003);
     noiseHit(t+0.005,0.05,'bandpass',rand(600,900),0,2.2,0.25*k);
     const n=2+(Math.random()*4|0);for(let i=0;i<n;i++)tone(t+rand(0.01,0.12),rand(0.02,0.045),'sine',rand(260,480),rand(700,1400),0.05*k,0.003);}
 
@@ -123,7 +155,8 @@ function createToyFeedback(fingers, onMute) {
   const audioReady=()=>actx&&actx.state==='running';
   function renderSound(){
     const wake=soundOn&&!audioReady();
-    soundBtn.textContent=!soundOn?'声音 关':(wake?'点我开声音':'声音 开');
+    soundBtn.title=!soundOn?'打开声音':(wake?'触碰后开启声音':'关闭声音');
+    soundBtn.setAttribute('aria-label',soundOn?'声音已开':'声音已关');
     soundBtn.classList.toggle('wake',wake);
     soundBtn.setAttribute('aria-pressed',soundOn?'true':'false');
   }
@@ -150,7 +183,7 @@ function createToyFeedback(fingers, onMute) {
   renderSound();
   // 震动开关：只在能震的手机上出现，记在这个浏览器里
   const hapBtn=$('#hapBtn');
-  function renderHap(){hapBtn.textContent=hapOn?'震动 开':'震动 关';hapBtn.setAttribute('aria-pressed',String(hapOn));}
+  function renderHap(){hapBtn.title=hapOn?'关闭震动':'打开震动';hapBtn.setAttribute('aria-pressed',String(hapOn));}
   if(isCoarse&&canVibrate){hapBtn.hidden=false;renderHap();}
   hapBtn.addEventListener('click',()=>{
     hapOn=!hapOn;try{localStorage.setItem('cuipi-hap',hapOn?'on':'off');}catch(e){}
@@ -159,7 +192,7 @@ function createToyFeedback(fingers, onMute) {
   });
 
   return {
-    unlock: audio, pick: sPick, snap: sSnap, crush: sCrush, splash: sSplash, squish: sSquish, crinkle: sCrinkle,
+    material,tool:contactSound,unlock: audio, pick: sPick, snap: sSnap, crush: sCrush, splash: sSplash, squish: sSquish, crinkle: sCrinkle,
     vibrate: haptic, flush: flushEvents,
     touchEnded() { lastTouch = performance.now(); },
     output() { return okA() ? {context: actx, output: master} : null; }

@@ -15,6 +15,62 @@ function createPointerInput({THREE, camera, canvas, fingers, getModel, soft, fee
   const ray=new THREE.Raycaster(), ndc=new THREE.Vector2(), tmpV=new THREE.Vector3();
   const leftPoint=new THREE.Vector3(), rightPoint=new THREE.Vector3();
   let stretchPair = null;
+  let tool='hand';
+  const cursor=document.querySelector('#toolCursor'),groups=new Map();
+  // Offsets are fractions of the shorter side of the playing area. Each pad is raycast separately.
+  const pads={
+    hand:[[0,0]],
+    roller:[[-.146,0],[-.073,0],[0,0],[.073,0],[.146,0]],
+    mallet:[[0,0]],
+    star:Array.from({length:5},(_,i)=>[.078*Math.sin(i*2*Math.PI/5),-.078*Math.cos(i*2*Math.PI/5)])
+  };
+  function selectTool(name){
+    clear();tool=name;canvas.dataset.tool=tool;
+    cursor.hidden=true;cursor.dataset.tool=tool;
+    cursor.querySelector('use').setAttribute('href','#art-'+tool);
+  }
+  function locate(e){
+    if(tool==='hand'||(e.pointerType==='touch'&&!e.buttons))return;
+    const r=canvas.getBoundingClientRect(),side=Math.min(r.width,r.height);
+    cursor.style.left=(e.clientX-r.left)+'px';cursor.style.top=(e.clientY-r.top)+'px';
+    cursor.style.width=side*({roller:.53,mallet:.32,star:.32}[tool])+'px';
+    cursor.hidden=false;
+  }
+  function strike(group){
+    feedback.tool(group.name);
+    if(group.name==='mallet'||group.name==='star'){
+      cursor.classList.remove('hit');void cursor.offsetWidth;cursor.classList.add('hit');
+    }
+  }
+  function addGroup(id,e,forced){
+    if(groups.get(id)?.released)finish(id);
+    if(groups.has(id)||fingers.size>=6)return;
+    const g={id,name:tool,time:0,beat:0,released:false,keys:[],touch:e?.pointerType==='touch'};
+    for(const [x,y] of pads[tool]){
+      if(fingers.size>=6)break;
+      const f=makeFinger(e,forced,x,y);if(!f)continue;
+      f.group=g;f.touch=g.touch&&tool==='hand';
+      const key=g.keys.length?id+'-'+g.keys.length:id;g.keys.push(key);fingers.set(key,f);
+    }
+    if(!g.keys.length)return;
+    groups.set(id,g);strike(g);cursor.classList.add('held');
+    return fingers.get(id);
+  }
+  function finish(id){
+    const g=groups.get(id);if(!g)return;
+    for(const key of g.keys)dropFinger(key);
+    groups.delete(id);
+    if(!groups.size){
+      cursor.classList.remove('held');
+      if(g.touch)cursor.hidden=true;
+    }
+  }
+  function lift(id){
+    const g=groups.get(id);if(!g)return;
+    // A short tap must survive until the next simulation step.
+    g.released=true;
+    if(g.time>=({hand:0,mallet:.175,roller:.105,star:.22}[g.name]))finish(id);
+  }
 
   function pointOnContactPlane(f, point) {
     const rr=rayFor(f);
@@ -52,16 +108,26 @@ function createPointerInput({THREE, camera, canvas, fingers, getModel, soft, fee
   }
   function setNDC(f,e){
     const r=canvas.getBoundingClientRect();
-    f.sx=e.clientX-r.left;f.sy=e.clientY-r.top;
+    const scale=Math.min(r.width,r.height);
+    f.sx=e.clientX-r.left+f.ox*scale;f.sy=e.clientY-r.top+f.oy*scale;
     f.nx=(f.sx/r.width)*2-1;f.ny=-(f.sy/r.height)*2+1;
     const w=e.width||0,h=e.height||0;f.area=w*h;
     f.penPressure=e.pointerType==='pen'?e.pressure:0;
   }
   function rayFor(f){ndc.set(f.nx,f.ny);ray.setFromCamera(ndc,camera);return ray.ray;}
 
-  function makeFinger(e,forced) {
+  function makeFinger(e,forced,ox=0,oy=0) {
     const f=Object.assign(createPressContact(THREE), {pid:nextId(),sx:0,sy:0,area:0,hold:0,boost:0});
-    if (forced) { [f.nx,f.ny]=forced; } else setNDC(f,e);
+    f.ox=ox;f.oy=oy;
+    f.r={hand:.2,roller:.165,mallet:.34,star:.114}[tool];
+    f.patch={hand:1,roller:.156,mallet:.80,star:.088}[tool];
+    f.spread={hand:1,roller:.58,mallet:2.4,star:.37}[tool];
+    f.strike=tool==='mallet'||tool==='star';
+    if(forced){
+      const r=canvas.getBoundingClientRect(),scale=Math.min(r.width,r.height);
+      f.sx=(forced[0]+1)*.5*r.width+ox*scale;f.sy=(1-forced[1])*.5*r.height+oy*scale;
+      f.nx=2*f.sx/r.width-1;f.ny=1-2*f.sy/r.height;
+    }else setNDC(f,e);
     const rr=rayFor(f),model=getModel();
     if (model===soft) {
       if (!soft.beginPointer(f,ray)) return null;
@@ -73,7 +139,7 @@ function createPointerInput({THREE, camera, canvas, fingers, getModel, soft, fee
       f.c.copy(hit.point); f.dir.copy(rr.direction);
     }
     f.cp.copy(f.c); f.area0=f.area;
-    f.ring=document.createElement('div'); f.ring.className='ring'; ringsEl.appendChild(f.ring);
+    f.ring=document.createElement('div'); f.ring.className='ring '+tool; ringsEl.appendChild(f.ring);
     return f;
   }
   function dropFinger(id) {
@@ -87,15 +153,26 @@ function createPointerInput({THREE, camera, canvas, fingers, getModel, soft, fee
   }
   function update(dt) {
     trackTouchStretch();
+    for(const g of groups.values()){
+      if(g.released){lift(g.id);if(!groups.has(g.id))continue;}
+      g.time+=dt;
+      if(g.name==='mallet'&&Math.floor(g.time/.43)>g.beat){g.beat++;strike(g);}
+    }
     for(const f of fingers.values()){
       if(f.virt)continue;
       if(f.mousePull)trackMouseStretch(f);
+      const g=f.group;
+      if(g?.name==='mallet'){
+        const t=g.time% .43;
+        f.toolForce=t<.145?1:Math.max(0,1-(t-.145)/.129);
+      }else if(g?.name==='roller')f.toolForce=Math.min(.84,.39+g.time*2.7);
+      else if(g?.name==='star')f.toolForce=Math.min(.98,.32+g.time*3.9);
       f.cp.copy(f.c);
       const rr=rayFor(f);
       if(f.tableBody){
         f.hold+=dt;
         const ramp=clamp(f.hold/0.88,0,1);
-        f.p=Math.max(ramp*ramp*(3-2*ramp),f.penPressure||0);
+        f.p=f.toolForce??Math.max(ramp*ramp*(3-2*ramp),f.penPressure||0);
         const t=(f.sqTop-rr.origin.z)/rr.direction.z;
         f.sqx=rr.origin.x+rr.direction.x*t;f.sqy=rr.origin.y+rr.direction.y*t;
         f.depth=f.p*0.16;f.c.set(f.sqx,f.sqy,f.sqTop-f.depth);
@@ -112,10 +189,10 @@ function createPointerInput({THREE, camera, canvas, fingers, getModel, soft, fee
     feedback.unlock();
     if(fingers.size>=6)return;
     if(e.pointerType==='mouse'&&e.button!==0)return;
-    const f=makeFinger(e);if(!f)return;
-    f.touch=e.pointerType==='touch';
+    locate(e);
+    const f=addGroup(e.pointerId,e);if(!f)return;
     const model=getModel();
-    if(e.pointerType==='mouse'&&e.shiftKey&&model.trackStretch&&!model.stretchSource){
+    if(tool==='hand'&&e.pointerType==='mouse'&&e.shiftKey&&model.trackStretch&&!model.stretchSource){
       const bounds=model.gripBounds(),cx=(bounds.min.x+bounds.max.x)/2;
       if(Math.abs(f.sqx-cx)>(bounds.max.x-bounds.min.x)*0.12){
         f.mousePull={model,onLeft:f.sqx<cx,fixed:{x:2*cx-f.sqx,y:f.sqy}};
@@ -123,11 +200,17 @@ function createPointerInput({THREE, camera, canvas, fingers, getModel, soft, fee
       }
     }
     try{canvas.setPointerCapture(e.pointerId);}catch(err){}
-    fingers.set(e.pointerId,f);
     if (f.touch) pairTouches();
   });
-  canvas.addEventListener('pointermove',e=>{const f=fingers.get(e.pointerId);if(f)setNDC(f,e);});
-  for(const t of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(t,e=>dropFinger(e.pointerId));
+  canvas.addEventListener('pointermove',e=>{
+    locate(e);
+    const g=groups.get(e.pointerId);
+    if(g&&!g.released)for(const id of g.keys)setNDC(fingers.get(id),e);
+  });
+  canvas.addEventListener('pointerleave',()=>{if(!groups.size)cursor.hidden=true;});
+  canvas.addEventListener('pointerup',e=>lift(e.pointerId));
+  canvas.addEventListener('pointercancel',e=>finish(e.pointerId));
+  canvas.addEventListener('lostpointercapture',e=>{if(!groups.get(e.pointerId)?.released)finish(e.pointerId);});
   canvas.addEventListener('contextmenu',e=>e.preventDefault());
   const KEYID=-99;
   canvas.addEventListener('keydown',e=>{
@@ -137,16 +220,15 @@ function createPointerInput({THREE, camera, canvas, fingers, getModel, soft, fee
       if (model===soft) soft.keyboardPoint(tmpV);
       else tmpV.set(0,0,model.surfaceZ(0,0));
       tmpV.project(camera);const nx=tmpV.x,ny=tmpV.y;
-      const f=makeFinger(null,[nx,ny]);if(!f)return;
-      const r=canvas.getBoundingClientRect();f.sx=(nx+1)/2*r.width;f.sy=(1-ny)/2*r.height;
-      fingers.set(KEYID,f);
+      addGroup(KEYID,null,[nx,ny]);
     }
   });
-  canvas.addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter')dropFinger(KEYID);});
-  canvas.addEventListener('blur',()=>dropFinger(KEYID));
+  canvas.addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter')lift(KEYID);});
+  canvas.addEventListener('blur',()=>finish(KEYID));
   function clear() {
-    for (const [id, f] of fingers) if (!f.virt) dropFinger(id);
+    for(const id of groups.keys())finish(id);
+    cursor.hidden=true;
   }
   window.addEventListener('blur',clear);
-  return {update,clear};
+  return {update,clear,selectTool};
 }

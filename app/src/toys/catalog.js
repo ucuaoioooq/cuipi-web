@@ -4,7 +4,7 @@ function createToyCatalog() {
   return {
     tomato: {
       name: '小番茄', label: '袋装小番茄', background: '#DCEBE0', resetLabel: '换一颗',
-      help: '它装在袋子里侧躺在桌上，你从上往下看。按住不放：先整颗压扁，再压就压破、爆汁；压扁了就是扁的，不会弹回来。',
+      help: '隔着袋子把番茄压扁，继续用力就会爆汁。',
       bag: true, camTilt: -6,
       shape: shapeTomato,
       draw: drawTomato,
@@ -14,7 +14,7 @@ function createToyCatalog() {
     },
     chocolate: {
       name: '开心果脆巧', background: '#F2E6D5', resetLabel: '换一板',
-      help: '按住一格往下压。巧克力薄壳裂开后，能看见浅绿色的开心果夹心和金色酥丝。',
+      help: '敲开巧克力薄壳，看看开心果夹心和金色酥丝。',
       mold: makeChocolateMold(), displayScale: 0.75, pressDepth: 0.27, flex: 0.075, hardness: 0.48, coreSpeck: 0.045,
       draw: drawChocolate,
       shell: { thickness: 0.024, rough: 0.43, coat: 0.28, coatRough: 0.30, sheen: 0.025, edge: [0.28,0.12,0.06], edgeAmt: 0.45, speck: 0.003, grain: 0.5 },
@@ -32,9 +32,10 @@ function createToyCatalog() {
       ...sealCandy, background: '#D3E8EE', resetLabel: '换一颗',
       help: '隔着糖纸从上往下按。薄蜡壳裂开后，可以接着揉里面的奶糖色黏土。'
     },
+    ...dessertToys(),
     osmanthus: {
       name: '桂花酿', background: '#DADDEE', resetLabel: '换一袋', dragThumb: true,
-      help: '按住圆子往下压，把壳捏碎。破壳后保持按住，左右拖动就能把袋里的黏土推到一起。'
+      help: '先捏碎圆子，再推开桂花蜜里的软芯。'
     }
   };
 }

@@ -44,8 +44,39 @@ vec3 deform(vec3 p){
     if(layer>.02 && clay.a>.02){
         float roof=max(floorY+paste+texture(uClayDetail,uv).b*24.+.28,flow.a*45.+lid+shift.y);
         p.y+=(roof-flow.a*45.)*layer;
-        p.xz+=shift.xz*layer;
+        // Keep the seam fixed. Even when the syrup level drops, the clear bag wraps the solids.
+        p.xz+=shift.xz*layer*smoothstep(.52,1.,clay.a);
+        if((uKind==9 || uKind==10) && layer>.72){
+            float cover=pasteTop(p.xz)+.34;
+            for(int i=0;i<4;i++){
+                vec2 d=(p.xz-uBallCenters[i].xz)/uBallRadii[i].xz;
+                float r2=dot(d,d);
+                if(uBallShape[i].x<.5 && r2<1.){
+                    float cap=uBallCenters[i].y+uBallRadii[i].y*sqrt(max(0.,1.-r2));
+                    cover=max(cover,cap+.42-1.7*uBallShape[i].y);
+                }
+            }
+            p.y=mix(p.y,max(p.y,cover),smoothstep(.72,.95,layer));
+        }
     }
+    return p;
+}
+// Clamp each final rotated corner, including those of a partially attached plate.
+vec3 underFilm(vec3 p,vec2 anchor){
+    if(textureLod(uClayField,gridUV(p.xz),0.).a < .78){
+        vec2 low=anchor,high=p.xz;
+        for(int i=0;i<6;i++){
+            vec2 mid=(low+high)*.5;
+            if(textureLod(uClayField,gridUV(mid),0.).a >= .78)low=mid;else high=mid;
+        }
+        p.xz=low;
+    }
+    vec2 uv=gridUV(p.xz);
+    vec4 clay=textureLod(uClayField,uv,0.),flow=textureLod(uFlowField,uv,0.);
+    float bottom=clay.g*32.;
+    float top=max(bottom+clay.r*48.+textureLod(uClayDetail,uv,0.).b*24.+.28,
+                  flow.a*45.+(clay.b*255.-128.)/3.8+(flow.g*255.-128.)*13./127.);
+    p.y=clamp(p.y,bottom+.14,max(bottom+.14,top-.45));
     return p;
 }
 vec3 twist(vec3 v,vec4 q){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
@@ -79,6 +110,7 @@ void main(){
                 vPosition=piece.xyz+mix(local,loose,piece.w);
                 vNormal=normalize(mix(n,twist(n,rot),piece.w));
             }
+            vPosition=underFilm(vPosition,piece.xz);
         }
     }
     gl_Position=uViewProjection*vec4(vPosition,1.);

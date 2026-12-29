@@ -12,13 +12,13 @@ module.exports = async function createSoftGame() {
   const noop = () => {};
   const paint = {
     createImageData:(w,h)=>({data:new Uint8ClampedArray(4*w*h)}), putImageData:noop,
-    createLinearGradient: () => ({addColorStop: noop}), measureText: () => ({width: 60}),
-    beginPath: noop, closePath: noop, moveTo: noop, lineTo: noop, ellipse: noop, roundRect: noop,
+    createLinearGradient: () => ({addColorStop: noop}), createRadialGradient: () => ({addColorStop: noop}), measureText: () => ({width: 60}),
+    quadraticCurveTo:noop, rotate:noop, beginPath: noop, closePath: noop, moveTo: noop, lineTo: noop, ellipse: noop, roundRect: noop,
     fill: noop, fillRect: noop, clearRect: noop, fillText: noop, stroke: noop, drawImage: noop,
     save: noop, restore: noop, translate: noop, scale: noop
   };
   const document = {createElement: () => ({getContext: () => paint})};
-  const scripts = Array.from(read('index.html').matchAll(/<script src="(src\/[^"]+)"/g), match => read(match[1]));
+  const scripts = Array.from(read('index.html').matchAll(/<script src="(src\/[^"]+)"/g), match => read(match[1].split("?")[0]));
   const {createSoftBody, createToyCatalog, createPressContact, AppleStack} = Function('document','matchMedia',
     scripts.join('\n') + '\nreturn {createSoftBody, createToyCatalog, createPressContact, AppleStack};'
   )(document,()=>({matches:true}));

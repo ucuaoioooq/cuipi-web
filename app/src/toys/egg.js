@@ -495,7 +495,7 @@ function createBurstEgg(THREE, environment, events) {
     normals.needsUpdate=true;
   }
   function domeSpread() { return 1+.23*released+.044*pressure; }
-  function domeFlatten() { return .192*released+.065*pressure; }
+  function domeFlatten() { return .192*released+.065*pressure-.32*(readFeel().fill-1); }
   function updateYolk() {
     const broad=domeSpread(), flatten=domeFlatten(), whiteScale=1+.033*pressure+.018*released;
     for(let j=0;j<yolk.vertices.length;j++) {
@@ -550,7 +550,7 @@ function createBurstEgg(THREE, environment, events) {
   function loadShell(f,overYolk) {
     for(const c of cells) {
       const dx=c.x+c.dx*c.open-f.sqx,dy=c.y+c.dy*c.open-f.sqy,d2=dx*dx+dy*dy;
-      const force=f.p*Math.exp(-d2/(.25+.23*overYolk));
+      const force=f.p*readFeel().crisp*Math.exp(-d2/((.25+.23*overYolk)*readFeel().shatter*(f.spread??1)))/Math.sqrt(readFeel().hard);
       if(force<c.threshold)continue;
       if(!c.broken) {
         c.broken=true;events.cracks++;
@@ -568,12 +568,12 @@ function createBurstEgg(THREE, environment, events) {
     for(const f of fingers) {
       if(!f.tableBody||!topAt(f.sqx,f.sqy)||f.p<=.001)continue;
       force=Math.min(1,force+f.p*.92);
-      field.press(f.sqx,f.sqy,f.p,1.06);
+      field.press(f.sqx,f.sqy,Math.min(1.25,f.p*readFeel().depth),1.06);
       const overYolk=1-smooth(.91,1.22,domeFraction(cx+(f.sqx-cx)/domeSpread(),cy+(f.sqy-cy)/domeSpread()));
       yolkPressure=Math.min(1,yolkPressure+f.p*overYolk);
       loadShell(f,overYolk);
     }
-    if(force)wake=1.55;
+    if(force)wake=1.55*Math.max(1,readFeel().viscosity);
     if(wake<=0&&!force){
       const dirty=needsRender;needsRender=false;return dirty;
     }
@@ -597,8 +597,8 @@ function createBurstEgg(THREE, environment, events) {
       for(let i=0;i<channels;i++) {
         let feed=0;
         for(let j=0;j<cells.length;j++)feed=Math.max(feed,cells[j].open*feeds[i][j]);
-        flowGoal[i]=Math.max(flowGoal[i],outlet[i]*feed*yolkDrive*(.76+.24*force));
-        const step=(flowGoal[i]-flow[i])*(1-Math.exp(-dt*3.4));
+        flowGoal[i]=Math.max(flowGoal[i],outlet[i]*feed*yolkDrive*(.76+.24*force)*readFeel().fill);
+        const step=(flowGoal[i]-flow[i])*(1-Math.exp(-dt*3.4/readFeel().viscosity));
         flow[i]+=step;
         if(step>.00001)dirty=true;
       }

@@ -126,7 +126,8 @@ class PouchClay {
                 vz+=drive*(78*nz-14*Math.max(-3,Math.min(3,ez)));
                 working=true;
             }
-            p.work=pressure;p.nx=p.x+dt*vx+dragX;p.nz=p.z+dt*vz+dragZ;
+            const mobility=1/Math.sqrt(this.pouch.settings.viscosity);
+            p.work=pressure;p.nx=p.x+(dt*vx+dragX)*mobility;p.nz=p.z+(dt*vz+dragZ)*mobility;
         }
         if(!working)return false;
         // Distribute traction through the same connected clay, then let its rest

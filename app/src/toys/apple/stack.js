@@ -127,6 +127,7 @@ class AppleThumbField extends ClayPressureField {
 class AppleStack {
   constructor(THREE, environment, events, displayScale = 1) {
     this.kit = createAppleModelKit(THREE);
+    this.baseThickness=this.kit.thickness;this.baseScaleZ=this.kit.scale.z;
     this.displayScale = displayScale;
     this.events = events;
     this.layers = [];
@@ -177,6 +178,10 @@ class AppleStack {
     this.endStretch(this.stretchSource);
     this.redraw = true;
     const previous = this.layers.length;
+    if(!previous){
+      const fill=typeof readFeel==='function'?readFeel().fill:1;
+      this.kit.scale.z=this.baseScaleZ*fill;this.kit.thickness=this.baseThickness*fill;
+    }
     while (this.layers.length > count) {
       const b = this.layers.pop(); this.scene.remove(b.model.group); b.model.dispose();
     }
@@ -337,7 +342,11 @@ class AppleStack {
     }
     for (const f of fingers) {
       if(f.pullGrip)continue;
-      let i = this.layers.indexOf(f.tableBody), pressure = f.p, spread = 1;
+      let i = this.layers.indexOf(f.tableBody), pressure = f.p, spread = (f.spread??1)**.5;
+      if(typeof readFeel==='function'){
+        pressure=Math.min(1.25,pressure*readFeel().depth/Math.sqrt(readFeel().hard));
+        spread*=Math.sqrt(readFeel().shatter);
+      }
       while (i >= 0 && pressure > 0.008) {
         const b = this.layers[i], [x, y] = this.local(b, f.sqx, f.sqy);
         if ((x / this.kit.width) ** 2 + (y / this.kit.depth) ** 2 > 1.09) break;
@@ -360,8 +369,9 @@ class AppleStack {
     if (b.relax <= 0) return;
     b.relax = Math.max(0, b.relax - h);
     const before = b.compression;
+    const tune=typeof readFeel==='function'?readFeel():{crisp:1,viscosity:1};
     const target = Math.max(b.rest, 0.056 * b.force + b.impact);
-    b.compressionV += h * (360 * (target - before) - 31 * b.compressionV);
+    b.compressionV += h * (360 * (target - before) - 31 * Math.sqrt(tune.viscosity) * b.compressionV);
     b.compression = Math.max(0, Math.min(0.069, before + b.compressionV * h));
     if (b.force > 0.3) b.rest += 7 * h * Math.max(0, b.compression - b.rest - 0.020);
     b.impact *= Math.exp(-18 * h);
@@ -387,7 +397,7 @@ class AppleStack {
           const peelFootprint=((ahead+.12)/.60)**2+((cell.x-mx)/.83)**2;
           peel=Math.max(0,b.totalForce-.57)*.94*Math.exp(-peelFootprint);
         }
-        const stress = Math.max(p * 0.77 + dent * 1.55, hoop,buckle,peel);
+        const stress = tune.crisp * Math.max(p * 0.77 + dent * 1.55, hoop,buckle,peel);
         if (stress > cell.threshold) {
           if (!cell.damage) { this.events.cracks++; cell.damage = 1; }
           const peak = Math.min(1, 0.26 + (stress - cell.threshold) * 1.85);

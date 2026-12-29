@@ -125,3 +125,38 @@ assert(startShape.filter((v,i)=>v>3&&sim.clay.depth[i]<.35).length>28);
 verifyVolume();
 console.log('Single ball footprint ×'+width.toFixed(2)+', thickness under thumb '+atCenter.toFixed(2)+' mm.');
 console.log('Whole-core release, partial kneading, clearing syrup, solid texture coordinates, volume, four-shell crush, containment and reset passed.');
+
+// Fast outward strokes at all four seams and corners, including the hidden free pivots.
+sim.reset();
+Object.assign(sim.settings,{viscosity:.45,fill:.68,crisp:1.8,depth:1.35});
+const pads=dumplings.map(({c})=>press(c[0],c[2]));
+hold(120,pads);
+assert(sim.balls.every(b=>b.cracked));
+let minMask=1;
+for(const [mx,mz] of [[1,0],[0,1],[1,1],[1,1]]){
+    for(let n=0;n<36;n++){
+        const contacts=pads.map(p=>{
+            const dx=mx*Math.sign(p.x)*1.15,dz=mz*Math.sign(p.z)*1.15;
+            return {...press(p.x+dx*n,p.z+dz*n,1,60*dx,60*dz),dx,dz};
+        });
+        sim.advance(1/60,contacts);
+        for(const b of sim.balls)for(let k=0;k<b.damage.length;k++){
+            const i=k*4, x=b.moves[i], z=b.moves[i+2];
+            minMask=Math.min(minMask,sampleField(sim.mask,x,z));
+            assert(Number.isFinite(b.moves[i+1])&&b.moves[i+1]<sim.at(x,z));
+            if(b.separation[k]>0)assert(sampleField(sim.mask,b.looseX[k],b.looseZ[k])>.95);
+        }
+    }
+}
+assert(minMask>.95);
+sim.reset();
+hold(1,[]);
+const low=total(sim.surface);
+sim.settings.fill=1.32;hold(1,[]);
+assert(total(sim.surface)>low);
+const speed=v=>{
+    sim.reset();sim.settings.viscosity=v;hold(5,pads);
+    return Math.max(...sim.field.map(Math.abs));
+};
+assert(speed(.45)>speed(2.4));
+console.log('Outward strokes, fill and viscosity passed. Minimum mask '+minMask.toFixed(4));

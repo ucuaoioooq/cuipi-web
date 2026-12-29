@@ -54,6 +54,7 @@ class OsmanthusSqueeze {
     constructor(positions,indices,cores){
         const {roof,floor}=columns(positions,indices),n=roof.length;
         this.roof=roof;this.floor=floor;
+        this.settings={fill:1,viscosity:1,crisp:1,depth:1,hard:1,shatter:1};
         this.mask=new Float32Array(n);
         this.cells=[];this.neighbors=new Int32Array(n*4).fill(-1);
         this.x=new Float32Array(n);this.z=new Float32Array(n);
@@ -117,11 +118,11 @@ class OsmanthusSqueeze {
     }
     at(x,z){return sampleField(this.surface,x,z);}
     plateInset(x,z){
-        if(sampleField(this.mask,x,z)>=.73)return 1;
+        if(sampleField(this.mask,x,z)>=.96)return 1;
         let lo=0,hi=1;
         for(let i=0;i<9;i++){
             const t=(lo+hi)*.5;
-            if(sampleField(this.mask,this.insideX+(x-this.insideX)*t,this.insideZ+(z-this.insideZ)*t)>=.73)lo=t;
+            if(sampleField(this.mask,this.insideX+(x-this.insideX)*t,this.insideZ+(z-this.insideZ)*t)>=.96)lo=t;
             else hi=t;
         }
         return lo;
@@ -161,7 +162,7 @@ class OsmanthusSqueeze {
         let newlyOpen=false;
         for(let owner=0;owner<this.balls.length;owner++){
             const b=this.balls[owner];
-            let force=0,sliding=0,px=0,pz=0,total=0;
+            let force=0,sliding=0,impact=0,px=0,pz=0,total=0;
             for(const p of contacts){
                 let dx=(p.x-b.c[0])/b.r[0],dz=(p.z-b.c[2])/b.r[2];
                 let w=p.p*ease((1.48-Math.hypot(dx,dz))/1.04);
@@ -169,6 +170,7 @@ class OsmanthusSqueeze {
                     const hit=this.clay.loadAt(owner,p);
                     dx=hit.dx/b.r[0];dz=hit.dz/b.r[2];w=p.p*hit.weight;
                 }
+                if(p.tool==='mallet')impact=Math.max(impact,w);
                 force+=w;px+=dx*w;pz+=dz*w;total+=w;
                 sliding+=w*Math.min(1,Math.hypot(p.vx,p.vz)/55);
             }
@@ -177,13 +179,13 @@ class OsmanthusSqueeze {
             if(b.elastic<.001&&!force)b.elastic=0;
             if(b.crushed||force<=.09)continue;
             const wasOpen=b.cracked;
-            b.crush=saturate(b.crush+dt*Math.pow((force-.09)/.91,1.22)*(.34+.12*sliding));
+            b.crush=saturate(b.crush+dt*Math.pow((force-.09)/.91,1.22)*(.34+.12*sliding+.91*impact)*this.settings.crisp/Math.sqrt(this.settings.hard));
             if(total){px/=total;pz/=total;}
             const py=Math.sqrt(Math.max(.03,1-px*px-pz*pz));
             for(let k=0;k<shardCount;k++){
                 const d=b.dirs[k],facing=saturate((d[0]*px+d[1]*py+d[2]*pz+1)*.5);
                 const variation=.5+.5*Math.sin(k*27.17+owner*7.31);
-                const start=.01+.48*(1-facing)+.25*variation;
+                const start=.01+Math.min(.71,.48*(1-facing)/this.settings.shatter+.25*variation);
                 const damage=Math.max(b.damage[k],ease((b.crush-start)/(.12+.12*variation)));
                 if(b.damage[k]<.06&&damage>=.06){this.snaps++;b.cracked=true;}
                 if(b.damage[k]<.75&&damage>=.75)this.grit++;
@@ -201,16 +203,17 @@ class OsmanthusSqueeze {
             this.shear=Math.max(this.shear,p.p*saturate(Math.hypot(p.vx,p.vz)/45));
             this.wet=Math.max(this.wet,p.p*(.24+.76*saturate(sampleField(this.clay.depth,p.x,p.z)/5)));
         }
-        const relax=1-Math.exp(-dt*(contacts.length?11:5.4));
+        const relax=1-Math.exp(-dt*(contacts.length?11:5.4)/this.settings.viscosity);
         let moving=false;
         for(const j of this.cells){
             let gx=0,gz=0,gy=0;
             for(const p of contacts){
                 const dx=this.x[j]-p.x,dz=this.z[j]-p.z,q=dx*dx+dz*dz;
                 if(q>3600)continue;
-                const palm=p.p*Math.exp(-q/580),pad=p.p*Math.exp(-q/155);
+                const width=p.tool==='roller'?.55:p.tool==='star'?.32:p.tool==='mallet'?1.35:1;
+                const palm=p.p*Math.exp(-q/(580*width)),pad=p.p*Math.exp(-q/(155*width));
                 gx+=.56*dx*palm+.052*p.vx*pad;gz+=.56*dz*palm+.052*p.vz*pad;
-                gy+=-10.8*pad+2.3*(palm-pad);
+                gy+=(-10.8*pad+2.3*(palm-pad))*this.settings.depth/this.settings.hard;
             }
             const a=j*3,m=this.mask[j];
             const lerp=(k,target)=>{
@@ -220,7 +223,7 @@ class OsmanthusSqueeze {
                 if(Math.abs(old-v)>.001||(!contacts.length&&v!==0))moving=true;
             };
             lerp(0,Math.max(-7.8,Math.min(7.8,gx*m)));lerp(2,Math.max(-7.8,Math.min(7.8,gz*m)));
-            lerp(1,Math.max(-Math.min(12,(this.roof[j]-this.floor[j])*.43),Math.min(5,gy*m)));
+            lerp(1,Math.max(-Math.min(12,(this.roof[j]-this.floor[j])*.43*this.settings.depth),Math.min(5,gy*m)));
         }
         [this.field,this.next]=[this.next,this.field];
         return moving;
@@ -231,7 +234,9 @@ class OsmanthusSqueeze {
         for(const j of this.cells)this.change[j]=clay.depth[j]+clay.closed[j]-clay.original[j];
         const spread=this.blur(this.change,5);
         for(const j of this.cells){
-            const wetRoof=this.roof[j]+(this.restLid[j]-this.roof[j])*opened+spread[j]*.18;
+            // The liquid level can change without scaling the sealed dumplings.
+            const head=(this.settings.fill-1)*Math.min(18,(this.roof[j]-this.floor[j])*.72);
+            const wetRoof=this.roof[j]+head+(this.restLid[j]-this.roof[j])*opened+spread[j]*.18;
             const solid=this.floor[j]+clay.gap[j]+clay.skin[j];
             this.lid[j]=this.mask[j]*(Math.max(solid+.6,wetRoof)-this.roof[j]);
             this.surface[j]=Math.max(solid+.28,this.roof[j]+this.lid[j]+this.field[j*3+1]);
@@ -249,14 +254,16 @@ class OsmanthusSqueeze {
                 const open=ease(b.damage[k]),old=b.separation[k];
                 if(!old){b.looseX[k]=ax;b.looseZ[k]=az;}
                 if(open){
-                    const x=b.looseX[k],z=b.looseZ[k],impulse=(open-old)*(2.3+.9*Math.sin(k*2.13));
+                    const x=b.looseX[k],z=b.looseZ[k],impulse=(open-old)*(1.1+.5*Math.sin(k*2.13));
                     let dx=d[0]*impulse+sampleField(clay.travelX,x,z),dz=d[2]*impulse+sampleField(clay.travelZ,x,z);
                     for(const p of contacts){
                         const rx=x-p.x,rz=z-p.z,reach=p.p*Math.exp(-(rx*rx+rz*rz)/165);
-                        dx+=dt*reach*.15*p.vx;dz+=dt*reach*.15*p.vz;
+                        dx+=dt*reach*.05*p.vx;dz+=dt*reach*.05*p.vz;
                     }
-                    if(sampleField(this.mask,x+dx,z)>.47)b.looseX[k]+=dx;
-                    if(sampleField(this.mask,b.looseX[k],z+dz)>.47)b.looseZ[k]+=dz;
+                    // Project the stored position too, so dragging back from the seam never teleports a flake.
+                    const t=this.plateInset(x+dx,z+dz);
+                    b.looseX[k]=this.insideX+(x+dx-this.insideX)*t;
+                    b.looseZ[k]=this.insideZ+(z+dz-this.insideZ)*t;
                 }
                 const xx=b.looseX[k],zz=b.looseZ[k],floor=sampleField(this.floor,xx,zz);
                 const top=baseAt(xx,zz)+sampleField(clay.skin,xx,zz);
@@ -265,7 +272,8 @@ class OsmanthusSqueeze {
                 const bx=ax+(xx-ax)*open,bz=az+(zz-az)*open,inset=this.plateInset(bx,bz);
                 b.moves[i]=this.insideX+(bx-this.insideX)*inset;
                 b.moves[i+2]=this.insideZ+(bz-this.insideZ)*inset;
-                b.moves[i+1]=Math.min(ay+(looseY-ay)*open,this.at(b.moves[i],b.moves[i+2])-.40);
+                const bottom=sampleField(this.floor,b.moves[i],b.moves[i+2])+.32;
+                b.moves[i+1]=Math.max(bottom,Math.min(ay+(looseY-ay)*open,this.at(b.moves[i],b.moves[i+2])-.68));
                 b.moves[i+3]=open;b.separation[k]=open;
             }
         }

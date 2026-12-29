@@ -12,7 +12,8 @@ in float vFlake;
 in float vStrain;
 out vec4 pixel;
 uniform int uPass, uKind, uScene, uOwner;
-uniform vec3 uEyeDirection, uRight, uUp, uBase;
+uniform vec3 uEyeDirection, uRight, uUp, uBase, uDesk;
+uniform bool uFractured;
 uniform float uRough, uWorldHeight, uDepthRange;
 uniform vec2 uResolution;
 uniform bool uMapOn, uNormalOn;
@@ -66,7 +67,7 @@ vec3 tabletop() {
     vec2 p=vPosition.xz;
     float mottling=(noise(p*.046)-.5)*.012+(noise(p*.43)-.5)*.009+(noise(p*3.8)-.5)*.008;
     float sweep=.035*exp(-dot((p-vec2(-37,-23))/100.,(p-vec2(-37,-23))/100.));
-    vec3 base=linearColor(vec3(.855,.867,.933)+sweep+mottling);   // 月白蓝 #DADDEE，和 app/index.html 的 TOY_BG.osmanthus 一致
+    vec3 base=linearColor(uDesk+sweep+mottling);
     float shadow=0., occlusion=0.;
     for(int i=0;i<4;i++){
         if(uScene==1 && i>0) break;
@@ -180,6 +181,10 @@ vec3 film(vec3 n,vec3 v,vec2 uv) {
 }
 void main(){
     if(uKind==12 && vPasteDepth<.24)discard;
+    if(uFractured){
+        vec2 cell=((vPosition.xz-vec2(-46.,-34.))*.5+.5)/vec2(47.,40.);
+        if(texture(uClayField,cell).a<.72)discard;
+    }
     if(uPass==4){pixel=vec4(0,0,0,1);return;}
     if(uKind==-1){pixel=vec4(displayColor(tabletop()),1);return;}
     vec3 n=normalize(vNormal);

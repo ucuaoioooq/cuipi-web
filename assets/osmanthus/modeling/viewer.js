@@ -48,6 +48,8 @@ async function init() {
     ['uBaseMap','uNormalMap','uPrevious','uSolidDepth','uBackDepth','uFlowField','uClayField','uClayDetail'].forEach((name,i)=>gl.uniform1i(uniforms[name],i));
     gl.uniform3fv(uniforms['uBallCenters[0]'],dumplings.flatMap(b=>b.c));
     gl.uniform3fv(uniforms['uBallRadii[0]'],dumplings.flatMap(b=>b.r));
+    let desk=[.855,.867,.933];
+    gl.uniform3fv(uniforms.uDesk,desk);
     const useTexture=(unit,texture)=>{
         gl.activeTexture(gl.TEXTURE0+unit);
         gl.bindTexture(gl.TEXTURE_2D,texture);
@@ -272,7 +274,9 @@ async function init() {
     function drawItem(item){
         const m=item.material;
         if(mode===2&&m.kind===4&&item.owner>=0)return;
-        if(mode===2&&m.kind===1&&item.owner>=0&&sim.balls[item.owner].cracked){
+        const broken=mode===2&&m.kind===1&&item.owner>=0&&sim.balls[item.owner].cracked;
+        gl.uniform1i(uniforms.uFractured,!!broken);
+        if(broken){
             item=fractured(item);
             gl.uniform4fv(uniforms['uShardMoves[0]'],sim.balls[item.owner].moves);
         }
@@ -339,7 +343,7 @@ async function init() {
         }
         const end=nodes[nodes.length-1];t.x=end.x;t.z=end.z;
         if(t.trail){t.startU=t.u;t.startV=t.v;t.trail.length=0;}
-        return {nodes,end,prev:nodes[0],index:1,p:t.force??(.16+.84*ease(((t.ended??now)-t.born)/650))};
+        return {nodes,end,prev:nodes[0],index:1,tool:t.tool,p:t.force??(.16+.84*ease(((t.ended??now)-t.born)/650))};
     }
     function strokeStep(path,fraction,dt){
         const target=fraction*path.end.length;
@@ -349,7 +353,7 @@ async function init() {
         const current={x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t,mx:a.mx+(b.mx-a.mx)*t,mz:a.mz+(b.mz-a.mz)*t};
         const old=path.prev,dx=current.mx-old.mx,dz=current.mz-old.mz;
         path.prev=current;
-        return {x:(old.x+current.x)*.5,z:(old.z+current.z)*.5,p:path.p,dx,dz,
+        return {x:(old.x+current.x)*.5,z:(old.z+current.z)*.5,p:path.p,tool:path.tool,dx,dz,
             vx:clamp(dx/Math.max(.001,dt),-80,80),vz:clamp(dz/Math.max(.001,dt),-80,80)};
     }
     function publishLayout(){
@@ -369,7 +373,7 @@ async function init() {
     }
     function begin(t,clear=true){
         gl.bindFramebuffer(gl.FRAMEBUFFER,t.fbo);
-        if(clear){gl.clearColor(.855,.867,.933,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);}   // 月白蓝 #DADDEE，和桌面同色
+        if(clear){gl.clearColor(...desk,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);}   // 月白蓝 #DADDEE，和桌面同色
     }
     function copy(from,to,withDepth){
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER,from.fbo);
@@ -402,7 +406,7 @@ async function init() {
             soundFrame(now);updateCount();
             if(layoutChanged){publishLayout();layoutChanged=false;}
         }else{useTexture(5,white);useTexture(6,white);useTexture(7,white);previousTime=0;}
-        gl.uniform1i(uniforms.uDeforming,playing&&!!(touches.size||move||sim.balls.some(b=>b.cracked)));
+        gl.uniform1i(uniforms.uDeforming,playing&&!!(sim.settings.fill!==1||touches.size||move||sim.balls.some(b=>b.cracked)));
         const [opaque,back,layerA,layerB]=targets, list=scenes[scene];
         gl.uniform1i(uniforms.uScene,scene);
         gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);gl.disable(gl.BLEND);
@@ -536,6 +540,17 @@ async function init() {
         const m=e.data;
         if(e.source!==parent||(parentOrigin!=='*'&&e.origin!==parentOrigin)||!m?.osmanthus||mode!==2)return;
         if(m.type==='reset'){freshBag();return;}
+        if(m.type==='tune'){
+            for(const key of Object.keys(sim.settings)){
+                const v=m.values?.[key];
+                if(Number.isFinite(v))sim.settings[key]=key==='fill'?clamp(v,.65,1.35):clamp(v,.2,4);
+            }
+            if(/^#[0-9a-f]{6}$/i.test(m.color)){
+                desk=m.color.slice(1).match(/../g).map(c=>parseInt(c,16)/255);
+                gl.uniform3fv(uniforms.uDesk,desk);
+            }
+            schedule();return;
+        }
         if(m.type!=='contacts'||!Array.isArray(m.contacts))return;
         const seen=new Set();
         for(const t of m.contacts.slice(0,6)){
@@ -544,6 +559,8 @@ async function init() {
             const prev=touches.get(key);
             if(prev&&Math.abs(prev.u-t.x)+Math.abs(prev.v-t.y)<.0004)prev.force=saturate(t.p);
             else placeContact(key,t.x,t.y,saturate(t.p));
+            const point=touches.get(key);
+            if(point)point.tool=t.tool;
         }
         for(const key of lastHands)if(!seen.has(key))liftContact(key);
         if(!touches.size)silence();

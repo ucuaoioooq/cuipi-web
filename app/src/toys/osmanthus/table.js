@@ -10,16 +10,20 @@ class OsmanthusTable {
     this.frame=document.createElement('iframe');
     this.frame.className='osmanthus-layer';
     this.frame.title='桂花酿试捏';this.frame.tabIndex=-1;this.frame.setAttribute('aria-hidden','true');
-    this.frame.src='previews/osmanthus.html?embed=1';
+    this.frame.src='previews/osmanthus.html?embed=1&rev=studio3';
     this.outline=[];
     this.last='';this.ready=false;this.active=false;this.audio=null;
     this.message=e=>{
       if(e.source!==this.frame.contentWindow||(this.origin!=='*'&&e.origin!==this.origin)||!e.data?.osmanthus)return;
       const m=e.data;
       if(m.type==='layout'&&Array.isArray(m.outline)){
-        this.outline=m.outline;this.ready=true;this.last='';
+        this.outline=m.outline;this.ready=true;this.last='';this.configure();
+        document.getElementById('loadingToy').hidden=true;
         this.viewHeight=m.viewHeight/30; // millimetres in the GLB viewer, 3 cm per host unit
         if(this.camera)this.fit(this.camera);
+      }
+      if(m.type==='unavailable'){
+        const hint=document.getElementById('loadingToy');hint.textContent='桂花酿暂时无法加载，请刷新或切换其他捏捏';hint.hidden=false;
       }
       if(m.type==='quiet')this.audio?.stop(m.immediate);
       if(m.type==='sound'&&this.active&&!document.hidden){
@@ -35,6 +39,9 @@ class OsmanthusTable {
     overlay.before(this.frame);
   }
   post(data){this.frame.contentWindow?.postMessage({osmanthus:true,...data},this.origin);}
+  configure(){
+    if(this.ready)this.post({type:'tune',values:{...window.CUIPI_TUNE},color:window.cuipiDesk});
+  }
   fit(camera){
     this.camera=camera;
     camera.clearViewOffset();camera.zoom=1;
@@ -65,7 +72,7 @@ class OsmanthusTable {
       let x=f.nx,y=f.ny;
       if(f.virt){this.point.set(f.bx,f.by,0).project(this.camera);x=this.point.x;y=this.point.y;}
       const quantize=v=>Math.round(v*4096)/4096;
-      return {id:f.pid,x:quantize((x+1)/2),y:quantize((1-y)/2),p:quantize(f.p)};
+      return {id:f.pid,x:quantize((x+1)/2),y:quantize((1-y)/2),p:quantize(f.p),tool:f.group?.name||'hand'};
     });
     const key=JSON.stringify(contacts);
     this.active=contacts.some(c=>c.p>.017);

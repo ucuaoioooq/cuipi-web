@@ -25,7 +25,7 @@ Start a local server as described below. Opening `app/index.html` directly also 
 
 Double-click **`start.bat`** in the project root. The game opens in your browser.
 
-- Click 「开始捏」 (start) and press and hold a toy.
+- Press and hold a toy to start.
 - Double-clicking `start.bat` again reopens the running game instead of starting a second server.
 - If port 8765 is taken, the launcher tries the next ports and prints the new address.
 - Close the launcher window to stop the server.
@@ -42,7 +42,9 @@ Then open <http://127.0.0.1:8765/>.
 
 ## How to play
 
-- **Switch toys** with the menu in the top-right corner.
+- **Switch toys** in the tray or use the arrows next to the current toy. The three new treats are cherry blossom jelly, caramel pudding and watermelon ice.
+- Roll vertically with the pin, tap or hold the mallet, or use the five-point star press. Select the hand to stretch apple slices.
+- Use the palette to change the desk. Each toy remembers its own settings in this browser. Controls marked 重塑 remould the toy on release.
 - **Mouse / touch**: press and hold a toy to squeeze it.
 - **Red apple slices**: choose 1 to 5 slices at the bottom. Hold the left and right sides with two fingers and pull them apart slowly; with a stack, grab the edge of the bottom slice to stretch the whole stack. On a computer, hold **Shift** and drag one side with the mouse. Each slice keeps its stretched length and dents after release; 「重新叠放」 resets the stack.
 
@@ -73,7 +75,7 @@ The root `index.html` redirects to `app/`. [GitHub Pages docs](https://docs.gith
 │   │   ├── framing.js        View framing
 │   │   ├── input/            Mouse, touch and keyboard input
 │   │   ├── physics/          Pressing, soft-body mesh, clay, wax shell and materials
-│   │   └── toys/             The six toys; catalog.js holds their settings
+│   │   └── toys/             Nine toys and their catalogue
 │   ├── previews/             Standalone single-file model previews (apple, osmanthus)
 │   └── vendor/               Three.js, with its license
 ├── assets/                   Art and modeling sources (not loaded by the game)

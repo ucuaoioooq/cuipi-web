@@ -79,7 +79,8 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
 
   let coverage = 1;
   function simulate(dt, noFingers) {
-    const h=dt/substeps, damp=Math.exp(-14*h), aE=EDGE_ALPHA/(h*h), gz=tableGravity*h;
+    const viscosity=TU().viscosity??1;
+    const h=dt/substeps, damp=Math.exp(-14*h*viscosity), aE=EDGE_ALPHA/(h*h), gz=tableGravity*h;
     const kG=rounding>0 ? 0.12 : K_GLOBAL+K_COVER*coverage;
     const fl=noFingers ? [] : [...fingers.values()];
     const att=pieces.filter(piece => !piece.crushed), pressRadius=toy.mold?.pitch ?? 1;
@@ -115,7 +116,7 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
       // 隔着袋子从上往下按：手指周围一大片一起被压下去，整颗被压扁；压下去的黏土往四周摊开
       for(const f of fl){
         if(!(f.sq>0))continue;
-        const top=f.sqTop,d=f.sq,cx=f.sqx,cy=f.sqy,R2=pressRadius*pressRadius;
+        const top=f.sqTop,d=f.sq,cx=f.sqx,cy=f.sqy,R2=pressRadius*pressRadius*(f.patch??1);
         // 每个点从它自己按下那一刻的高度往下压（不是统一压到同一个高度）：
         // 不然在已经压扁过的地方再按，旁边比这儿高的地方会一下子被削平，形状突变
         // 形状：正中间压得最深，到按压半径的边缘正好减到 0（圈外一点都不压——以前是渐渐变弱、拖得很远，远处也被压着往下沉）
@@ -391,7 +392,7 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
         if(j.cracked||pieces[j.a].crushed||pieces[j.b].crushed)continue;
         const s=j.anchor*3,d2=(points[s]-cx)**2+(points[s+1]-cy)**2+(points[s+2]-cz)**2;
         if(d2>lim)continue;
-        j.dmg+=dt*src*STRESS*Math.exp(-d2/wide)/(toy.hardness??HARD);
+        j.dmg+=dt*src*STRESS*(f.strike?3.4:1)*Math.exp(-d2/wide)/(toy.hardness??HARD);
       }
     }
     while(tickBudget>1){ev.ticks++;tickBudget-=1;}
@@ -418,8 +419,9 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
       // 脆度放大应变（一点变形就裂），硬度抬高关节强度（要多大的力才裂）。
       if(strain*crisp+j.dmg>j.str*hardK)crackJoint(j);
     }
-    if(candySkin)for(const f of fl){
-      if(f.dir.z>=0||!(f.sq>S_BURST*Math.max(0.2,f.sqTop-tableZ)))continue;
+    if(candySkin||toy.glazed)for(const f of fl){
+      const threshold=clamp(S_BURST*Math.pow(hardK/crisp,.34),.19,.68);
+      if(f.dir.z>=0||!(f.sq>threshold*Math.max(0.2,f.sqTop-tableZ)))continue;
       if(f.waxPress===f.pid&&Math.hypot(f.sqx-f.waxX,f.sqy-f.waxY)<0.45)continue;
       breakCrustAt(f.sqx,f.sqy,true);
       f.waxPress=f.pid;f.waxX=f.sqx;f.waxY=f.sqy;
@@ -599,8 +601,8 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
     g.font='600 34px '+F;const t=toy.name,tw=g.measureText(t).width,bw=tw+44,bh=56;
     g.fillStyle='rgba(255,255,255,0.85)';box(-bw/2,-bh/2,bw,bh,10);g.fill();
     g.fillStyle='#2B1D1A';g.textAlign='center';g.textBaseline='middle';g.fillText(t,0,1);
-    g.fillStyle='#D8303A';g.fillRect(-bw/2+14,bh/2-9,bw-28,3);
-    if(toy.juice){g.font='700 22px '+F;const w2=g.measureText(toy.juice.word).width+24;g.fillStyle='#D8303A';box(bw/2-w2*0.7,-bh/2-18,w2,30,15);g.fill();
+    g.fillStyle=toy.ink||'#D8303A';g.fillRect(-bw/2+14,bh/2-9,bw-28,3);
+    if(toy.juice){g.font='700 22px '+F;const w2=g.measureText(toy.juice.word).width+24;g.fillStyle=toy.ink||'#D8303A';box(bw/2-w2*0.7,-bh/2-18,w2,30,15);g.fill();
       g.fillStyle='#fff';g.fillText(toy.juice.word,bw/2-w2*0.7+w2/2,-bh/2-2);}
     g.restore();
     g.save();g.translate(bpx(0),bpy(BY0+0.1));g.scale(1/asp,1);g.font='500 18px '+F;g.fillStyle='rgba(60,40,35,0.5)';g.textAlign='center';g.textBaseline='middle';   // 印在靠近你的那条边上（平躺着，看得正）
@@ -758,7 +760,7 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
   function bigBurst(x,y){
     let z=tableZ;for(let i=0;i<vertexCount;i++){const dx=points[3*i]-x,dy=points[3*i+1]-y;if(dx*dx+dy*dy<0.04&&points[3*i+2]>z)z=points[3*i+2];}
     breakCrustAt(x,y);
-    const J=toy.juice,jets=4+(Math.random()*3|0),k=Math.min(1,juiceLeft/30);
+    const J=toy.juice,jets=Math.round((4+Math.random()*2)*(TU().fill??1)),k=Math.min(1,juiceLeft/30);
     for(let q=0;q<jets;q++){
       const a=rand(0,6.28)+q*6.28/jets,cx=Math.cos(a),cy=Math.sin(a);
       for(let i=0;i<Math.round(14*k)+4;i++){const sp=rand(1.2,3.4);
@@ -796,7 +798,7 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
       const s=f.sq/Math.max(0.2,f.sqTop-tableZ);let near=null;   // 这儿被压扁了多少（占这儿原来厚度的几成）
       for(const b of bursts)if(Math.hypot(b.x-f.sqx,b.y-f.sqy)<0.5){near=b;break;}
       // 这儿还没压破过：压到够扁就压破
-      if(!near){if(s>S_BURST&&juiceLeft>0)bigBurst(f.sqx,f.sqy);continue;}
+      if(!near){if(s>clamp(S_BURST*Math.pow((TU().hard??1)/(TU().crisp??1),.34),.19,.68)&&juiceLeft>0)bigBurst(f.sqx,f.sqy);continue;}
       // 压破过的地方：再往下压（比上次冒汁时更扁）才又冒一股；按着不动就不冒——里面的东西不会自己一直流光
       if(f.oozeS===undefined)f.oozeS=s;
       if(s>S_BURST*0.7&&s>f.oozeS+0.06){f.oozeS=s;juiceBurst(near.x+rand(-0.08,0.08),near.y+rand(-0.08,0.08),near.z,rand(-0.6,0.6),rand(-0.6,0.6),0.7,0.3+0.4*s);}
@@ -810,7 +812,7 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
       const d=drops[k];
       if(d.on){live++;
         if(d.st===0){   // 在飞（往桌面落）
-          d.v.z-=7*dt;d.v.multiplyScalar(1-1.5*dt);d.p.addScaledVector(d.v,dt);
+          d.v.z-=7*dt;d.v.multiplyScalar(1-1.5*dt*(TU().viscosity??1));d.p.addScaledVector(d.v,dt);
           if(ellPush(d.p.x,d.p.y,d.p.z,push)&&d.v.z<0&&Math.random()<0.5){d.st=2;d.vi=nearestVertex(d.p.x,d.p.y,d.p.z);juiceStain[d.vi]=Math.min(1,juiceStain[d.vi]+0.3);juiceJU=true;}
           else{
             if(Math.abs(d.p.x)>BX-d.s){d.p.x=Math.sign(d.p.x)*(BX-d.s);d.v.x*=-0.3;}
@@ -825,7 +827,7 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
           else{
             // 番茄被压平的顶上几乎是平的：汁在膜底下往四周摊开（离中心越远越往外），流到边上再顺着往下淌
             if(g<0.15){const ox=d.p.x-dropCenter.x,oy=d.p.y-dropCenter.y,l=Math.hypot(ox,oy)||1;slp.x=-ox/l*0.15;slp.y=-oy/l*0.15;g=0.15;}
-            const v=d.sp*(0.4+Math.min(2,g));d.p.x-=slp.x/g*v*dt;d.p.y-=slp.y/g*v*dt;
+            const v=d.sp*(0.4+Math.min(2,g))/(TU().viscosity??1);d.p.x-=slp.x/g*v*dt;d.p.y-=slp.y/g*v*dt;
             if(Math.random()<dt*0.25)d.sp*=0.6;   // 偶尔被膜上的褶挡一下
             if(d.lx===undefined){d.lx=d.p.x;d.ly=d.p.y;}
             d.trail+=v*dt;if(d.trail>0.03){d.trail=0;paintStroke(d.lx,d.ly,d.p.x,d.p.y,d.s*1.3,0.22);d.lx=d.p.x;d.ly=d.p.y;d.s*=0.99;}
@@ -931,7 +933,7 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
     const limit = shellTravel(intact);
     const allowed = Math.min(requestedDepth, limit, (toy.pressDepth ?? Infinity)*dScale);
     const previousDepth = finger.depth;
-    finger.depth += (allowed - previousDepth) * (1 - Math.exp(-dt*response));
+    finger.depth += (allowed - previousDepth) * (1 - Math.exp(-dt*response/(TU().viscosity??1)));
     finger.integrity = intact;
     finger.excess = intact > 0.04 ? Math.max(0, requestedDepth-limit) : 0;
     if (intact < 0.35) finger.squish += Math.max(0, finger.depth-previousDepth);
@@ -941,20 +943,20 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
     f.hold+=dt;
     if(f.area0>0&&f.area>0)f.boost=clamp((f.area/f.area0-1)*0.8,0,0.5);
     const t=clamp(f.hold/1.1,0,1), ramp=t*t*(3-2*t);
-    const p=clamp(ramp+f.boost,0,1);f.p=p;
+    const p=f.toolForce??clamp(Math.max(ramp+f.boost,f.penPressure||0),0,1);f.p=p;
     const dT=(0.04+p*DMAX)*(TU().depth??1);
     f.contact.copy(f.c).addScaledVector(f.dir,f.r);
     pressShell(f,dT,dt,22);
     tmpV.copy(rr.origin).addScaledVector(rr.direction,f.t0).addScaledVector(f.dir,f.depth-f.r);
     if(tmpV.z<tableZ+f.r+0.04)tmpV.z=tableZ+f.r+0.04;
     // 整颗压扁：按得越久压得越扁；手指挪动时，压的地方跟着挪
-    const tgt=f.p*SQ_MAX*Math.max(0,f.sqTop-tableZ);   // 按这儿现在有多厚来算，已经压扁的地方不会再被按到贴桌
+    const tgt=Math.min(.83,f.p*SQ_MAX*Math.sqrt(TU().depth??1))*Math.max(0,f.sqTop-tableZ);   // 按这儿现在有多厚来算，已经压扁的地方不会再被按到贴桌
     // 手指离“停下来时的位置”挪了多远（累计，慢慢拖也算动；手机触屏本身抖一两个像素不算）
     if(f.ax===undefined){f.ax=f.sx;f.ay=f.sy;}
     const mv=Math.hypot(f.sx-f.ax,f.sy-f.ay);
     f.steady=mv<4&&Math.abs(tgt-(f.tgt0??-1))<0.0015&&Math.abs(tgt-f.sq)<0.004;f.tgt0=tgt;   // 这一下已经按到位、手指也没动
     if(!f.steady){f.ax=f.sx;f.ay=f.sy;}
-    f.sq+=(tgt-f.sq)*(1-Math.exp(-dt*5));
+    f.sq+=(tgt-f.sq)*(1-Math.exp(-dt*(f.strike?18:5)/(TU().viscosity??1)));
     const hitTime=(f.sqTop-rr.origin.z)/rr.direction.z;if(hitTime>0){f.sqx=rr.origin.x+rr.direction.x*hitTime;f.sqy=rr.origin.y+rr.direction.y*hitTime;}
     f.c.copy(tmpV);
   }
@@ -999,14 +1001,19 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
   }
 
   function keyboardPoint(point) {
-    return toy.bag ? point.set(0,0,tableZ+restHeight) : point.set(0,toy.mold.pitch/2,0.25);
+    return toy.mold ? point.set(0,toy.mold.pitch/2,0.25) : point.set(0,0,tableZ+restHeight);
   }
 
   function select(nextToy) {
     toy=nextToy;
     restingFrame=null;
     setSurfaceMesh(toy.mold||sphereMesh);
-    restVolume=surface.reshape(toy);
+    // Reshape the core before baking its reference volume, normals, shell and film.
+    const fill=TU().fill??1;
+    restVolume=surface.reshape(fill===1?toy:{...toy,shape(x,y,z){
+      const q=toy.shape?toy.shape(x,y,z):[x,y,z];
+      return [q[0],q[1],q[2]*fill];
+    }});
     coreGeo.attributes.rest.needsUpdate=true;
     materials.configure(toy);
     T=toy.shell.thickness ?? SHELL_T;
@@ -1038,7 +1045,7 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
     calibrate();idleT=10;
     // 袋装：汁、溅在袋子上的印子、袋底的汁都清掉，袋子重新搭好
     for(let k=0;k<JMAX;k++){drops[k].on=false;dropMesh.setMatrixAt(k,zeroM);}dropMesh.instanceMatrix.needsUpdate=true;dropsLive=false;
-    juiceStain.fill(0);coreGeo.attributes.juice.needsUpdate=true;juiceLeft=toy.juice?140:0;
+    juiceStain.fill(0);coreGeo.attributes.juice.needsUpdate=true;juiceLeft=toy.juice?140*(TU().fill??1):0;
     jg.clearRect(0,0,512,512);crk=0;prevF.clear();
     bursts=[];
     if(toy.bag){bagF.fill(tableZ);updateBag(300);composeBag();}
