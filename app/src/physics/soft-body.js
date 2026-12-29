@@ -305,6 +305,15 @@ function createSoftBody({THREE, renderer, scene, sun, fingers, events: ev, feedb
         const lx=L[j],ly=L[j+1],lz=L[j+2],mx=M[j],my=M[j+1],mz=M[j+2];
         SHP[o]=px+r00*lx+r01*ly+r02*lz;SHP[o+1]=py+r10*lx+r11*ly+r12*lz;SHP[o+2]=pz+r20*lx+r21*ly+r22*lz;
         SHN[o]=r00*mx+r01*my+r02*mz;SHN[o+1]=r10*mx+r11*my+r12*mz;SHN[o+2]=r20*mx+r21*my+r22*mz;
+        // 袋装：碎片的每个顶点也关在袋子里。
+        // 只约束碎片中心不够——碎片是一整块有尺寸的刚体，中心还在袋内，边缘旋转后照样能刺出袋壁。
+        if(toy.bag&&!candySkin){
+          const sx=BX-0.06,sy0=BY0+0.06,sy1=BY1-0.06;
+          if(SHP[o]<-sx)SHP[o]=-sx;else if(SHP[o]>sx)SHP[o]=sx;
+          if(SHP[o+1]<sy0)SHP[o+1]=sy0;else if(SHP[o+1]>sy1)SHP[o+1]=sy1;
+          const zt=Math.min(tableZ+POUCH_H*pouchShape(SHP[o],SHP[o+1]),bagH(bagF,SHP[o],SHP[o+1])-0.004);
+          if(SHP[o+2]>zt)SHP[o+2]=zt;else if(SHP[o+2]<tableZ+0.001)SHP[o+2]=tableZ+0.001;
+        }
         if(candySkin){
           const v=j/3,k=3*s.skinIndex[v],n=candySkin.liveNormals,p=candySkin.live,off=s.skinOffset[v]-s.sink;
           const dx=SHP[o]-p[k],dy=SHP[o+1]-p[k+1],dz=SHP[o+2]-p[k+2];
